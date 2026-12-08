@@ -233,6 +233,7 @@ to go
 end
 
 to move-households
+  let walkers no-turtles   ; households that walk this tick; they move after everyone has decided
   ask households [
     if target-shop = nobody and random-float 1 < shop-trip-chance [
       set target-shop choose-shop
@@ -241,7 +242,7 @@ to move-households
       ;; wandering
       rt random 50
       lt random 50
-      fd move-speed
+      set walkers (turtle-set walkers self)
     ] [
       ;; walking to a shop, with a small wobble
       face target-shop
@@ -251,9 +252,16 @@ to move-households
         ask target-shop [ set visits visits + 1 ]
         set target-shop nobody   ; buying will happen here in later steps
       ] [
-        fd move-speed
+        set walkers (turtle-set walkers self)
       ]
     ]
+  ]
+  ;; always walk in small steps (at most 0.25 patch); smooth-movement? only redraws
+  ;; between them, so results are identical with it on or off
+  let steps max list 1 ceiling (move-speed / 0.25)
+  repeat steps [
+    ask walkers [ fd move-speed / steps ]
+    if smooth-movement? [ display ]
   ]
 end
 
@@ -457,6 +465,7 @@ end]]></code>
     <monitor x="730" precision="0" y="505" height="45" fontSize="11" display="Recent buyers" width="107" sizeVersion="0">recent-buyers</monitor>
     <monitor x="400" precision="0" y="555" height="45" fontSize="11" display="Shops per tier [low mid high]" width="215" sizeVersion="0">count-shops-by-tier</monitor>
     <monitor x="620" precision="0" y="555" height="45" fontSize="11" display="Promotion [passive aggr mix]" width="217" sizeVersion="0">count-shops-by-promotion</monitor>
+    <switch x="200" y="625" height="33" on="true" variable="smooth-movement?" display="smooth-movement?" width="190" sizeVersion="0"></switch>
     <slider x="10" step="0.01" y="625" max="0.5" display="shop-trip-chance" height="33" min="0" direction="Horizontal" default="0.1" variable="shop-trip-chance" width="185" sizeVersion="0"></slider>
     <monitor x="400" precision="0" y="605" height="45" fontSize="11" display="Shop visits [essential low mid high]" width="215" sizeVersion="0">visits-by-tier</monitor>
     <monitor x="620" precision="0" y="605" height="45" fontSize="11" display="Walking to a shop" width="217" sizeVersion="0">count households with [ target-shop != nobody ]</monitor>
@@ -521,6 +530,7 @@ Households move around, talk with friends (and rarely with strangers), mention t
 
 - Households with all attributes: household size, income class, income, balance, FOMO susceptibility (trait), FOMO level (state), integrity, talkativeness, life situation, memory, FOMO debt, last purchase.
 - Shop trips: each tick a wandering household starts a trip with shop-trip-chance. Half the trips go to the nearest essential shop, half to the nearest nonessential shop of its own tier (price-tier = income-class). It walks there, the shop counts a visit, and the household wanders again.
+- smooth-movement? only changes how movement is drawn: households always walk in small steps of at most 0.25 patch per tick, and with the switch on the view is redrawn after each step. Results are identical with it on or off; turn it off to run faster in the window.
 - Shops: essential or nonessential. Nonessential shops get a price tier (low / medium / high, dealt out in turn so every tier exists), an average price (10% / 25% / 60% of base-income, +-20%) and a random promotion style (passive / aggressive / mix). Label: $ / $$ / $$$ = tier, p / a / m = promotion. Darker and bigger = more expensive.
 - Friendship network: random or preferential (a few popular households).
 - Conversation: each tick a household starts a conversation with probability talkativeness x (0.5 + life-situation / 100). The partner is usually a friend; with stranger-talk-chance it is a nearby stranger.
