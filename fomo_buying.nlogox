@@ -5,7 +5,8 @@
 ;;  Implemented so far: households (all attributes), shops
 ;;  (essential / nonessential, price tier, avg price,
 ;;  promotion style - not used yet), movement (wandering
-;;  and walking to shops, visits counted), conversations,
+;;  and walking to shops, visits counted), essential bills
+;;  paid monthly (balance grows by disposable income), conversations,
 ;;  new friendships from stranger conversations, FOMO decay,
 ;;  memory with forgetting, friendship decay.
 ;;  Still to add: seeing a friend buy, buying, promotion,
@@ -28,10 +29,12 @@ globals [
 ]
 
 households-own [
-  household-size        ; 1-5 people (for essential spending later)
+  household-size        ; 1-5 people (bigger household = bigger essential bill)
   income-class          ; 1 = low, 2 = middle, 3 = high
   income                ; monthly income
-  balance               ; money available (spending will be subtracted once buying is added)
+  balance               ; money available: income minus essential bills (nonessential buying comes later)
+  essential-spending    ; monthly essential bill (groceries, rent, utilities), paid on payday
+  disposable-income     ; income - essential-spending: what is left each month to spend or save
   fomo-susceptibility   ; fixed trait, 0-1
   fomo-level            ; current state, 0-1: rises with conversations, decays over time
   integrity             ; fixed trait, 0-1: resistance to social pressure (filters incoming FOMO)
@@ -130,7 +133,9 @@ to setup-households
           [ set income-class 2 ] ]
     set color item (income-class - 1) [ 25 45 95 ]   ; orange = low, yellow = middle, sky = high
     set income max list 100 (random-normal (base-income * item (income-class - 1) [ 1 2 3.5 ]) (0.1 * base-income))
-    set balance income
+    set essential-spending income * essential-share-of self
+    set disposable-income income - essential-spending
+    set balance disposable-income   ; month 0: income received, bills paid
 
     ;; personality traits
     set fomo-susceptibility random-trait mean-fomo-susceptibility
@@ -157,6 +162,14 @@ to setup-households
       set last-purchase-tier 0
     ]
   ]
+end
+
+;; share of income that goes to essentials: essential-share for an average
+;; (middle-income, 3-person) household; poorer and bigger households spend a larger share
+to-report essential-share-of [ h ]
+  let class-factor item ([ income-class ] of h - 1) [ 1.3 1 0.7 ]
+  let size-factor 0.7 + 0.1 * [ household-size ] of h      ; 1 person 0.8 ... 5 people 1.2
+  report min list 0.95 (essential-share * class-factor * size-factor)   ; always keep a little
 end
 
 to-report random-trait [ mean-value ]
@@ -280,7 +293,7 @@ end
 
 to monthly-update
   ask households [
-    set balance balance + income   ; spending will be subtracted once buying is added
+    set balance balance + disposable-income   ; payday: income in, essential bills out
     forget-old-memories
   ]
   ask friendships [
@@ -408,6 +421,12 @@ to-report month
   report floor (ticks / ticks-per-month)
 end
 
+;; mean of any household value within one income class, e.g. class-mean 1 [ -> balance ]
+to-report class-mean [ c value ]
+  let group households with [ income-class = c ]
+  ifelse any? group [ report mean [ runresult value ] of group ] [ report 0 ]
+end
+
 to-report mean-fomo-of-class [ c ]
   let group households with [ income-class = c ]
   ifelse any? group [ report mean [ fomo-level ] of group ] [ report 0 ]
@@ -469,6 +488,24 @@ end]]></code>
     <slider x="10" step="0.01" y="625" max="0.5" display="shop-trip-chance" height="33" min="0" direction="Horizontal" default="0.1" variable="shop-trip-chance" width="185" sizeVersion="0"></slider>
     <monitor x="400" precision="0" y="605" height="45" fontSize="11" display="Shop visits [essential low mid high]" width="215" sizeVersion="0">visits-by-tier</monitor>
     <monitor x="620" precision="0" y="605" height="45" fontSize="11" display="Walking to a shop" width="217" sizeVersion="0">count households with [ target-shop != nobody ]</monitor>
+    <slider x="10" step="0.05" y="745" max="0.9" display="essential-share" height="33" min="0.1" direction="Horizontal" default="0.45" variable="essential-share" width="185" sizeVersion="0"></slider>
+    <monitor x="400" precision="2" y="655" height="45" fontSize="11" display="Essential share of income [low mid high]" width="437" sizeVersion="0">map [ c -&gt; precision (class-mean c [ -&gt; essential-spending / income ]) 2 ] [ 1 2 3 ]</monitor>
+    <plot x="1150" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="money" y="10" xMin="0.0" height="170" legend="true" xMax="10.0" yMin="0.0" xAxis="ticks" display="Average balance by income class" width="300" sizeVersion="0">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="low" color="-955883" legend="true">
+        <setup></setup>
+        <update>plot class-mean 1 [ -&gt; balance ]</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="middle" color="-1184463" legend="true">
+        <setup></setup>
+        <update>plot class-mean 2 [ -&gt; balance ]</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="high" color="-11221820" legend="true">
+        <setup></setup>
+        <update>plot class-mean 3 [ -&gt; balance ]</update>
+      </pen>
+    </plot>
     <plot x="845" autoPlotX="true" yMax="0.2" autoPlotY="true" yAxis="FOMO level" y="10" xMin="0.0" height="170" legend="true" xMax="10.0" yMin="0.0" xAxis="ticks" display="Average FOMO by income class" width="300" sizeVersion="0">
       <setup></setup>
       <update></update>
@@ -531,6 +568,7 @@ Households move around, talk with friends (and rarely with strangers), mention t
 - Households with all attributes: household size, income class, income, balance, FOMO susceptibility (trait), FOMO level (state), integrity, talkativeness, life situation, memory, FOMO debt, last purchase.
 - Shop trips: each tick a wandering household starts a trip with shop-trip-chance. Half the trips go to the nearest essential shop, half to the nearest nonessential shop of its own tier (price-tier = income-class). It walks there, the shop counts a visit, and the household wanders again.
 - smooth-movement? only changes how movement is drawn: households always walk in small steps of at most 0.25 patch per tick, and with the switch on the view is redrawn after each step. Results are identical with it on or off; turn it off to run faster in the window.
+- Essential spending: on payday (setup and every 30 ticks) each household gets its income and pays its essential bill. The bill is income x essential-share x class factor (low 1.3, middle 1, high 0.7) x size factor (0.7 + 0.1 x household size), at most 95% of income. What is left is the disposable income; until nonessential buying exists it just piles up in the balance.
 - Shops: essential or nonessential. Nonessential shops get a price tier (low / medium / high, dealt out in turn so every tier exists), an average price (10% / 25% / 60% of base-income, +-20%) and a random promotion style (passive / aggressive / mix). Label: $ / $$ / $$$ = tier, p / a / m = promotion. Darker and bigger = more expensive.
 - Friendship network: random or preferential (a few popular households).
 - Conversation: each tick a household starts a conversation with probability talkativeness x (0.5 + life-situation / 100). The partner is usually a friend; with stranger-talk-chance it is a nearby stranger.
