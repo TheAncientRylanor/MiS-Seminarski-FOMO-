@@ -3,7 +3,8 @@
   <code><![CDATA[;; ============================================================
 ;;  FOMO & Unnecessary Buying - starter model
 ;;  Implemented so far: households (all attributes), shops
-;;  (essential / nonessential), movement, conversations,
+;;  (essential / nonessential, price tier, avg price,
+;;  promotion style - not used yet), movement, conversations,
 ;;  new friendships from stranger conversations, FOMO decay,
 ;;  memory with forgetting, friendship decay.
 ;;  Still to add: seeing a friend buy, buying, promotion,
@@ -43,6 +44,9 @@ households-own [
 
 shops-own [
   essential?            ; true = essential shop, false = nonessential shop
+  price-tier            ; nonessential: 1 = low, 2 = medium, 3 = high (matches income-class); essential: 0
+  avg-price             ; average price of one nonessential purchase (essential shops: 0, bills come later)
+  promotion-style       ; nonessential: "passive", "aggressive" or "mix"; essential: "none"
 ]
 
 ;; ============================================================
@@ -62,18 +66,43 @@ end
 to setup-shops
   create-shops num-essential-shops [
     set essential? true
+    set price-tier 0
+    set avg-price 0
+    set promotion-style "none"
     set shape "square"
     set color green
     set size 1.5
+    set label "E"
     move-to one-of patches with [ not any? shops-here ]
   ]
   create-shops num-nonessential-shops [
     set essential? false
     set shape "square"
-    set color magenta
-    set size 1.5
     move-to one-of patches with [ not any? shops-here ]
   ]
+  ;; tiers dealt out in turn (1 2 3 1 2 3 ...) so every tier exists even with few shops
+  let i 0
+  foreach sort shops with [ not essential? ] [ s ->
+    ask s [
+      set price-tier 1 + i mod 3
+      ;; price as a share of base-income: low 10%, medium 25%, high 60%, +-20% per shop
+      set avg-price base-income * item (price-tier - 1) [ 0.1 0.25 0.6 ] * (0.8 + random-float 0.4)
+      set promotion-style one-of [ "passive" "aggressive" "mix" ]
+      set color item (price-tier - 1) [ 128 125 122 ]   ; light / normal / dark magenta
+      set size item (price-tier - 1) [ 1.2 1.6 2.0 ]
+      ;; e.g. "$$ A" = medium tier, aggressive promotion
+      set label (word item (price-tier - 1) [ "$" "$$" "$$$" ] " " first promotion-style)
+    ]
+    set i i + 1
+  ]
+end
+
+to-report count-shops-by-tier
+  report map [ t -> count shops with [ price-tier = t ] ] [ 1 2 3 ]
+end
+
+to-report count-shops-by-promotion
+  report map [ p -> count shops with [ promotion-style = p ] ] [ "passive" "aggressive" "mix" ]
 end
 
 to setup-households
@@ -389,6 +418,8 @@ end]]></code>
     <monitor x="510" precision="0" y="505" height="45" fontSize="11" display="Ended friendships" width="105" sizeVersion="0">ended-friendships</monitor>
     <monitor x="620" precision="3" y="505" height="45" fontSize="11" display="Mean FOMO" width="105" sizeVersion="0">mean [ fomo-level ] of households</monitor>
     <monitor x="730" precision="0" y="505" height="45" fontSize="11" display="Recent buyers" width="107" sizeVersion="0">recent-buyers</monitor>
+    <monitor x="400" precision="0" y="555" height="45" fontSize="11" display="Shops per tier [low mid high]" width="215" sizeVersion="0">count-shops-by-tier</monitor>
+    <monitor x="620" precision="0" y="555" height="45" fontSize="11" display="Promotion [passive aggr mix]" width="217" sizeVersion="0">count-shops-by-promotion</monitor>
     <plot x="845" autoPlotX="true" yMax="0.2" autoPlotY="true" yAxis="FOMO level" y="10" xMin="0.0" height="170" legend="true" xMax="10.0" yMin="0.0" xAxis="ticks" display="Average FOMO by income class" width="300" sizeVersion="0">
       <setup></setup>
       <update></update>
@@ -438,18 +469,18 @@ set-histogram-num-bars 21</setup>
         <update>plot mean [ count friendship-neighbors ] of households</update>
       </pen>
     </plot>
-    <note x="10" y="625" backgroundDark="0" fontSize="11" width="380" markdown="false" height="75" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Houses = households (orange low, yellow middle, sky high income; bigger = more FOMO). Green squares = essential shops, magenta = nonessential.</note>
+    <note x="10" y="625" backgroundDark="0" fontSize="11" width="380" markdown="false" height="75" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Houses = households (orange low, yellow middle, sky high income; bigger = more FOMO). Green squares (E) = essential shops. Magenta = nonessential: label $/$$/$$$ = price tier, p/a/m = passive/aggressive/mix promotion; darker + bigger = pricier.</note>
   </widgets>
   <info>## WHAT IS IT?
 
 A starter model for the question: *Does unnecessary buying (buying nonessential goods) come from fear of missing out (FOMO) in your community?*
 
-Households move around, talk with friends (and rarely with strangers), mention their recent purchases, and get FOMO from what they hear. Shops are placed in the world but are not used yet.
+Households move around, talk with friends (and rarely with strangers), mention their recent purchases, and get FOMO from what they hear. Shops are placed in the world with a price tier, price and promotion style, but households do not use them yet.
 
 ## WHAT IS IMPLEMENTED
 
 - Households with all attributes: household size, income class, income, balance, FOMO susceptibility (trait), FOMO level (state), integrity, talkativeness, life situation, memory, FOMO debt, last purchase.
-- Shops: essential or nonessential.
+- Shops: essential or nonessential. Nonessential shops get a price tier (low / medium / high, dealt out in turn so every tier exists), an average price (10% / 25% / 60% of base-income, +-20%) and a random promotion style (passive / aggressive / mix). Label: $ / $$ / $$$ = tier, p / a / m = promotion. Darker and bigger = more expensive.
 - Friendship network: random or preferential (a few popular households).
 - Conversation: each tick a household starts a conversation with probability talkativeness x (0.5 + life-situation / 100). The partner is usually a friend; with stranger-talk-chance it is a nearby stranger.
 - Each side may mention its latest purchase. The chance falls as the purchase gets older and rises for higher-range purchases.
