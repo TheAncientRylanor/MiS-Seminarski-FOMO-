@@ -474,7 +474,7 @@ end]]></code>
     <slider x="10" step="1" y="195" max="100" display="percent-low-income" height="33" min="0" direction="Horizontal" default="40.0" variable="percent-low-income" units="%" width="185" sizeVersion="0"></slider>
     <slider x="10" step="1" y="230" max="100" display="percent-high-income" height="33" min="0" direction="Horizontal" default="20.0" variable="percent-high-income" units="%" width="185" sizeVersion="0"></slider>
     <slider x="10" step="50" y="265" max="3000" display="base-income" height="33" min="500" direction="Horizontal" default="1000.0" variable="base-income" width="185" sizeVersion="0"></slider>
-    <slider x="10" step="0.1" y="300" max="2" display="move-speed" height="33" min="0" direction="Horizontal" default="0.5" variable="move-speed" width="185" sizeVersion="0"></slider>
+    <slider x="10" step="0.1" y="300" max="2" display="move-speed" height="33" min="0" direction="Horizontal" default="2.0" variable="move-speed" width="185" sizeVersion="0"></slider>
     <chooser x="10" y="338" height="45" variable="life-situation-distribution" current="0" display="life-situation-distribution" width="185" sizeVersion="0">
       <choice type="string" value="uniform"></choice>
       <choice type="string" value="normal"></choice>
@@ -485,7 +485,7 @@ end]]></code>
     </chooser>
     <slider x="10" step="1" y="438" max="20" display="average-friends" height="33" min="1" direction="Horizontal" default="5.0" variable="average-friends" width="185" sizeVersion="0"></slider>
     <slider x="10" step="1" y="473" max="30" display="max-friends" height="33" min="1" direction="Horizontal" default="12.0" variable="max-friends" width="185" sizeVersion="0"></slider>
-    <slider x="10" step="0.05" y="508" max="1" display="base-buy-chance" height="33" min="0" direction="Horizontal" default="0.2" variable="base-buy-chance" width="185" sizeVersion="0"></slider>
+    <slider x="10" step="0.05" y="508" max="1" display="base-buy-chance" height="33" min="0" direction="Horizontal" default="0.4" variable="base-buy-chance" width="185" sizeVersion="0"></slider>
     <slider x="200" step="0.1" y="745" max="5" display="fomo-buy-weight" height="33" min="0" direction="Horizontal" default="1.0" variable="fomo-buy-weight" width="190" sizeVersion="0"></slider>
     <slider x="10" step="0.05" y="780" max="1" display="fomo-relief" height="33" min="0" direction="Horizontal" default="0.5" variable="fomo-relief" width="185" sizeVersion="0"></slider>
     <monitor x="400" precision="0" y="705" height="45" fontSize="11" display="Purchases [low mid high]" width="215" sizeVersion="0">purchases-by-class</monitor>
