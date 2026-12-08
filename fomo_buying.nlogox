@@ -11,6 +11,7 @@
 ;;  memory with forgetting, friendship decay.
 ;;  nonessential buying at shops (FOMO raises the chance,
 ;;  FOMO drops after buying).
+;;  Life situation drifts monthly with rare shocks.
 ;;  Still to add: seeing a friend buy, promotion, tier
 ;;  upgrades, using FOMO debt, satisfaction.
 ;; ============================================================
@@ -43,7 +44,7 @@ households-own [
   fomo-level            ; current state, 0-1: rises with conversations, decays over time
   integrity             ; fixed trait, 0-1: resistance to social pressure (filters incoming FOMO)
   talkativeness         ; fixed trait, 0-1: base chance of starting a conversation each tick
-  life-situation        ; 0-100: low = bad, high = good
+  life-situation        ; 0-100: low = bad (below 20 = "frozen", almost no buying), high = good; changes monthly
   memory                ; list of purchases heard about: [ who tier tick ]
   fomo-debt?            ; true if a wanted purchase was missed last month (used by buying later)
   last-purchase-tick    ; tick of the most recent nonessential purchase
@@ -331,6 +332,7 @@ to monthly-update
   ask households [
     set balance balance + disposable-income   ; payday: income in, essential bills out
     forget-old-memories
+    update-life-situation
   ]
   ask friendships [
     if random-float 1 < friendship-decay-chance [
@@ -338,6 +340,20 @@ to monthly-update
       die
     ]
   ]
+end
+
+;; monthly: small random drift, gently pulled back toward 50 so bad and good
+;; periods end by themselves, plus rare big shocks (job loss, illness, promotion...)
+to update-life-situation   ; household context
+  let change random-normal 0 life-drift + 0.05 * (50 - life-situation)
+  if random-float 1 < life-shock-chance [
+    set change change + one-of [ -1 1 ] * (20 + random-float 30)   ; shock of 20-50 points, up or down
+  ]
+  set life-situation max list 0 min list 100 (life-situation + change)
+end
+
+to-report frozen-households
+  report count households with [ life-situation < 20 ]
 end
 
 to forget-old-memories   ; household context
@@ -500,6 +516,18 @@ end]]></code>
     <monitor x="400" precision="0" y="705" height="45" fontSize="11" display="Purchases [low mid high]" width="215" sizeVersion="0">purchases-by-class</monitor>
     <monitor x="620" precision="0" y="705" height="45" fontSize="11" display="Spent on nonessentials [low mid high]" width="217" sizeVersion="0">map round spent-by-class</monitor>
     <monitor x="400" precision="0" y="755" height="45" fontSize="11" display="Sales per shop tier [low mid high]" width="215" sizeVersion="0">map [ t -&gt; sum [ sales ] of shops with [ price-tier = t ] ] [ 1 2 3 ]</monitor>
+    <slider x="10" step="0.5" y="815" max="20" display="life-drift" height="33" min="0" direction="Horizontal" default="5.0" variable="life-drift" width="185" sizeVersion="0"></slider>
+    <slider x="200" step="0.01" y="815" max="0.2" display="life-shock-chance" height="33" min="0" direction="Horizontal" default="0.02" variable="life-shock-chance" width="190" sizeVersion="0"></slider>
+    <monitor x="620" precision="0" y="755" height="45" fontSize="11" display="Frozen households (life &lt; 20)" width="217" sizeVersion="0">frozen-households</monitor>
+    <plot x="1150" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="households" y="360" xMin="0.0" height="170" legend="false" xMax="100.0" yMin="0.0" xAxis="life situation" display="Life situation distribution" width="300" sizeVersion="0">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="1" display="default" color="-10899396" legend="true">
+        <setup>set-plot-x-range 0 100
+set-histogram-num-bars 20</setup>
+        <update>histogram [ life-situation ] of households</update>
+      </pen>
+    </plot>
     <plot x="1150" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="purchases" y="185" xMin="0.0" height="170" legend="true" xMax="10.0" yMin="0.0" xAxis="ticks" display="Nonessential purchases (cumulative)" width="300" sizeVersion="0">
       <setup></setup>
       <update></update>
@@ -628,6 +656,7 @@ Households move around, talk with friends (and rarely with strangers), mention t
 - smooth-movement? only changes how movement is drawn: households always walk in small steps of at most 0.25 patch per tick, and with the switch on the view is redrawn after each step. Results are identical with it on or off; turn it off to run faster in the window.
 - Essential spending: on payday (setup and every 30 ticks) each household gets its income and pays its essential bill. The bill is income x essential-share x class factor (low 1.3, middle 1, high 0.7) x size factor (0.7 + 0.1 x household size), at most 95% of income. What is left is the disposable income, added to the balance; nonessential purchases are paid from the balance.
 - Nonessential buying: when a household arrives at a nonessential shop and can afford its avg-price, it buys with chance (base-buy-chance + fomo-buy-weight x FOMO) x life-situation / 50 x money factor (capped at 1). The money factor is 2m / (m + money-comfort), where m = balance / disposable-income is the savings in months of spare money: 0 when broke, 1 at money-comfort months, approaching 2 when lots is saved. Buying takes the price from the balance, becomes the household's latest purchase (which conversations spread) and lowers its FOMO by fomo-relief. Nobody has a purchase at the start.
+- Life situation over time: every month it changes by a random amount (normal, sd = life-drift) plus a pull of 5% of the distance back toward 50, so bad and good periods end by themselves. With chance life-shock-chance a household also gets a shock of 20-50 points up or down. Kept within 0-100. Households below 20 are "frozen": they almost never buy. The life-situation-distribution chooser only sets the starting values; over time the distribution settles into a bell shape around 50 with tails from shocks.
 - Shops: essential or nonessential. Nonessential shops get a price tier (low / medium / high, dealt out in turn so every tier exists), an average price (10% / 25% / 60% of base-income, +-20%) and a random promotion style (passive / aggressive / mix). Label: $ / $$ / $$$ = tier, p / a / m = promotion. Darker and bigger = more expensive.
 - Friendship network: random or preferential (a few popular households).
 - Conversation: each tick a household starts a conversation with probability talkativeness x (0.5 + life-situation / 100). The partner is usually a friend; with stranger-talk-chance it is a nearby stranger.
