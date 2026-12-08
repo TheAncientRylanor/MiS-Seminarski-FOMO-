@@ -4,7 +4,8 @@
 ;;  FOMO & Unnecessary Buying - starter model
 ;;  Implemented so far: households (all attributes), shops
 ;;  (essential / nonessential, price tier, avg price,
-;;  promotion style - not used yet), movement, conversations,
+;;  promotion style - not used yet), movement (wandering
+;;  and walking to shops, visits counted), conversations,
 ;;  new friendships from stranger conversations, FOMO decay,
 ;;  memory with forgetting, friendship decay.
 ;;  Still to add: seeing a friend buy, buying, promotion,
@@ -40,6 +41,7 @@ households-own [
   fomo-debt?            ; true if a wanted purchase was missed last month (used by buying later)
   last-purchase-tick    ; tick of the most recent nonessential purchase
   last-purchase-tier    ; 1 = low, 2 = medium, 3 = high range, 0 = no purchase yet
+  target-shop           ; shop the household is walking to, or nobody when wandering
 ]
 
 shops-own [
@@ -47,6 +49,7 @@ shops-own [
   price-tier            ; nonessential: 1 = low, 2 = medium, 3 = high (matches income-class); essential: 0
   avg-price             ; average price of one nonessential purchase (essential shops: 0, bills come later)
   promotion-style       ; nonessential: "passive", "aggressive" or "mix"; essential: "none"
+  visits                ; how many times a household has arrived here
 ]
 
 ;; ============================================================
@@ -67,6 +70,7 @@ to setup-shops
   create-shops num-essential-shops [
     set essential? true
     set price-tier 0
+    set visits 0
     set avg-price 0
     set promotion-style "none"
     set shape "square"
@@ -85,6 +89,7 @@ to setup-shops
   foreach sort shops with [ not essential? ] [ s ->
     ask s [
       set price-tier 1 + i mod 3
+      set visits 0
       ;; price as a share of base-income: low 10%, medium 25%, high 60%, +-20% per shop
       set avg-price base-income * item (price-tier - 1) [ 0.1 0.25 0.6 ] * (0.8 + random-float 0.4)
       set promotion-style one-of [ "passive" "aggressive" "mix" ]
@@ -99,6 +104,11 @@ end
 
 to-report count-shops-by-tier
   report map [ t -> count shops with [ price-tier = t ] ] [ 1 2 3 ]
+end
+
+;; total visits: [ essential low mid high ]
+to-report visits-by-tier
+  report map [ t -> sum [ visits ] of shops with [ price-tier = t ] ] [ 0 1 2 3 ]
 end
 
 to-report count-shops-by-promotion
@@ -135,6 +145,7 @@ to setup-households
 
     set memory []
     set fomo-debt? false
+    set target-shop nobody
 
     ;; TEMPORARY until buying is implemented: some households start with a
     ;; recent purchase so conversations have something to talk about
@@ -223,10 +234,36 @@ end
 
 to move-households
   ask households [
-    rt random 50
-    lt random 50
-    fd move-speed
+    if target-shop = nobody and random-float 1 < shop-trip-chance [
+      set target-shop choose-shop
+    ]
+    ifelse target-shop = nobody [
+      ;; wandering
+      rt random 50
+      lt random 50
+      fd move-speed
+    ] [
+      ;; walking to a shop, with a small wobble
+      face target-shop
+      rt random 20 - random 20
+      ifelse distance target-shop <= move-speed [
+        move-to target-shop
+        ask target-shop [ set visits visits + 1 ]
+        set target-shop nobody   ; buying will happen here in later steps
+      ] [
+        fd move-speed
+      ]
+    ]
   ]
+end
+
+;; half the trips go to an essential shop, half to a nonessential shop of the
+;; household's own tier; always the nearest one
+to-report choose-shop   ; household context
+  let options ifelse-value random-float 1 < 0.5
+    [ shops with [ essential? ] ]
+    [ shops with [ price-tier = [ income-class ] of myself ] ]
+  report min-one-of options [ distance myself ]   ; nobody if there are no such shops
 end
 
 to decay-fomo
@@ -420,6 +457,9 @@ end]]></code>
     <monitor x="730" precision="0" y="505" height="45" fontSize="11" display="Recent buyers" width="107" sizeVersion="0">recent-buyers</monitor>
     <monitor x="400" precision="0" y="555" height="45" fontSize="11" display="Shops per tier [low mid high]" width="215" sizeVersion="0">count-shops-by-tier</monitor>
     <monitor x="620" precision="0" y="555" height="45" fontSize="11" display="Promotion [passive aggr mix]" width="217" sizeVersion="0">count-shops-by-promotion</monitor>
+    <slider x="10" step="0.01" y="625" max="0.5" display="shop-trip-chance" height="33" min="0" direction="Horizontal" default="0.1" variable="shop-trip-chance" width="185" sizeVersion="0"></slider>
+    <monitor x="400" precision="0" y="605" height="45" fontSize="11" display="Shop visits [essential low mid high]" width="215" sizeVersion="0">visits-by-tier</monitor>
+    <monitor x="620" precision="0" y="605" height="45" fontSize="11" display="Walking to a shop" width="217" sizeVersion="0">count households with [ target-shop != nobody ]</monitor>
     <plot x="845" autoPlotX="true" yMax="0.2" autoPlotY="true" yAxis="FOMO level" y="10" xMin="0.0" height="170" legend="true" xMax="10.0" yMin="0.0" xAxis="ticks" display="Average FOMO by income class" width="300" sizeVersion="0">
       <setup></setup>
       <update></update>
@@ -469,17 +509,18 @@ set-histogram-num-bars 21</setup>
         <update>plot mean [ count friendship-neighbors ] of households</update>
       </pen>
     </plot>
-    <note x="10" y="625" backgroundDark="0" fontSize="11" width="380" markdown="false" height="75" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Houses = households (orange low, yellow middle, sky high income; bigger = more FOMO). Green squares (E) = essential shops. Magenta = nonessential: label $/$$/$$$ = price tier, p/a/m = passive/aggressive/mix promotion; darker + bigger = pricier.</note>
+    <note x="10" y="665" backgroundDark="0" fontSize="11" width="380" markdown="false" height="75" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Houses = households (orange low, yellow middle, sky high income; bigger = more FOMO). Green squares (E) = essential shops. Magenta = nonessential: label $/$$/$$$ = price tier, p/a/m = passive/aggressive/mix promotion; darker + bigger = pricier.</note>
   </widgets>
   <info>## WHAT IS IT?
 
 A starter model for the question: *Does unnecessary buying (buying nonessential goods) come from fear of missing out (FOMO) in your community?*
 
-Households move around, talk with friends (and rarely with strangers), mention their recent purchases, and get FOMO from what they hear. Shops are placed in the world with a price tier, price and promotion style, but households do not use them yet.
+Households move around, talk with friends (and rarely with strangers), mention their recent purchases, and get FOMO from what they hear. Shops are placed in the world with a price tier, price and promotion style. Households walk to shops and the visits are counted, but nothing is bought there yet.
 
 ## WHAT IS IMPLEMENTED
 
 - Households with all attributes: household size, income class, income, balance, FOMO susceptibility (trait), FOMO level (state), integrity, talkativeness, life situation, memory, FOMO debt, last purchase.
+- Shop trips: each tick a wandering household starts a trip with shop-trip-chance. Half the trips go to the nearest essential shop, half to the nearest nonessential shop of its own tier (price-tier = income-class). It walks there, the shop counts a visit, and the household wanders again.
 - Shops: essential or nonessential. Nonessential shops get a price tier (low / medium / high, dealt out in turn so every tier exists), an average price (10% / 25% / 60% of base-income, +-20%) and a random promotion style (passive / aggressive / mix). Label: $ / $$ / $$$ = tier, p / a / m = promotion. Darker and bigger = more expensive.
 - Friendship network: random or preferential (a few popular households).
 - Conversation: each tick a household starts a conversation with probability talkativeness x (0.5 + life-situation / 100). The partner is usually a friend; with stranger-talk-chance it is a nearby stranger.
