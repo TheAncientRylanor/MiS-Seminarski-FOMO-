@@ -28,7 +28,11 @@
 ;;  when the trip was extra (it would not have gone shopping anyway).
 ;;  Trips take about a day; friends only invite friends living nearby.
 ;;  Income classes are given by income rank.
-;;  Still to add: satisfaction / regret.
+;;  Traits come from a beta distribution. After buying, a household is
+;;  satisfied or regrets it; a friend's regret lowers FOMO instead of
+;;  raising it. Extra measures: spending and saving as % of income,
+;;  months in debt, heard vs seen FOMO, purchase chains, influencers,
+;;  integrity vs spending.
 ;; ============================================================
 
 breed [households household]
@@ -59,6 +63,13 @@ globals [
   missed-purchases             ; wanted to buy but could not pay, not even on credit
   credit-purchases             ; purchases that pushed the balance below 0 (bought on credit)
   fomo-debt-purchases          ; purchases made while the household had FOMO debt
+  regret-purchases             ; purchases the buyer regretted
+  regret-warnings              ; times a friend's regret lowered a listener's FOMO
+  income-by-class              ; income received so far: [ low middle high ] (for spending and saving shares)
+  debt-months-by-class         ; household-months that ended in debt: [ low middle high ]
+  fomo-from-hearing            ; total FOMO gained from conversations
+  fomo-from-seeing             ; total FOMO gained from seeing friends buy
+  chain-counts                 ; FOMO-caused purchases by chain depth: [ 1 2 3 4 5+ ]
 ]
 
 households-own [
@@ -84,6 +95,11 @@ households-own [
   with-friend?          ; true while on a shopping trip together with a friend
   savings               ; money moved out of the balance: impulse buying can't touch it
   friend-target         ; number of friends the household started with: it keeps about this many
+  last-purchase-regret? ; true if it regrets its latest purchase (and says so when it mentions it)
+  spent-total           ; money spent on nonessentials so far
+  fomo-given            ; FOMO this household's purchases have caused in others
+  fomo-source-depth     ; chain depth of the latest purchase that raised this household's FOMO
+  last-purchase-depth   ; chain depth of its latest purchase: 0 = not caused by FOMO
 ]
 
 shops-own [
@@ -111,6 +127,9 @@ to setup
   set ad-pressure-by-style [ 0 0 0 ]
   set purchases-by-style [ 0 0 0 ]
   set driver-counts [ 0 0 0 ]
+  set income-by-class [ 0 0 0 ]
+  set debt-months-by-class [ 0 0 0 ]
+  set chain-counts [ 0 0 0 0 0 ]
   setup-shops
   setup-households
   setup-network
@@ -149,7 +168,10 @@ to setup-shops
       set avg-price price-level * base-income * item (price-tier - 1) [ 0.1 0.25 0.6 ] * (0.8 + random-float 0.4)
       ;; styles dealt in blocks of three (p p p a a a m m m ...) so with tiers 1 2 3 1 2 3 ...
       ;; every tier gets every style and the style counts stay even
-      set promotion-style item (floor (i / 3) mod 3) [ "passive" "aggressive" "mix" ]
+      ;; promotion-strategy "all passive" / "all aggressive" gives every shop the same style
+      set promotion-style ifelse-value promotion-strategy = "mixed"
+        [ item (floor (i / 3) mod 3) [ "passive" "aggressive" "mix" ] ]
+        [ ifelse-value promotion-strategy = "all passive" [ "passive" ] [ "aggressive" ] ]
       set ad-pressure ad-strength * item (style-index promotion-style) [ 0.5 2 1 ]
       set color item (price-tier - 1) [ 128 125 122 ]   ; light / normal / dark magenta
       set size item (price-tier - 1) [ 1.2 1.6 2.0 ]
@@ -190,10 +212,9 @@ to setup-households
     set talkativeness random-trait mean-talkativeness
     set fomo-level 0
 
-    ;; life situation
-    ifelse life-situation-distribution = "uniform"
-      [ set life-situation random-float 100 ]
-      [ set life-situation max list 0 min list 100 (random-normal 50 15) ]
+    ;; life situation: anywhere from really bad (0) to really good (100); monthly drift
+    ;; pulls it toward a bell shape around 50 within about a year
+    set life-situation random-float 100
 
     set memory []
     set fomo-debt? false
@@ -202,6 +223,11 @@ to setup-households
     set invited? false
     set fomo-debt-tick -1000
     set invite-tick 0
+    set last-purchase-regret? false
+    set spent-total 0
+    set fomo-given 0
+    set fomo-source-depth 0
+    set last-purchase-depth 0
 
     set last-purchase-tick -1
     set last-purchase-tier 0   ; nobody has bought anything yet
@@ -224,6 +250,7 @@ to assign-income-classes
       set essential-spending income * essential-share-of self
       set disposable-income income - essential-spending
       set balance disposable-income   ; month 0: income received, bills paid
+      set income-by-class replace-item (income-class - 1) income-by-class (item (income-class - 1) income-by-class + income)
     ]
     set i i + 1
   ]
@@ -237,8 +264,14 @@ to-report essential-share-of [ h ]
   report min list 0.95 (essential-share * class-factor * size-factor)   ; always keep a little
 end
 
+;; personality traits come from a beta distribution: always between 0 and 1, mean =
+;; the slider value, and no pile-up of households at exactly 0 or 1 even for extreme means.
+;; trait-concentration sets the spread: 10 gives sd 0.15 at mean 0.5; higher = more alike
 to-report random-trait [ mean-value ]
-  report max list 0 min list 1 (random-normal mean-value trait-spread)
+  let m max list 0.01 min list 0.99 mean-value
+  let x random-gamma (m * trait-concentration) 1
+  let y random-gamma ((1 - m) * trait-concentration) 1
+  report x / (x + y)
 end
 
 ;; ---------- friendship network ----------
@@ -400,6 +433,7 @@ to try-buying [ s ]   ; household context
     let c income-class - 1
     set purchases-by-class replace-item c purchases-by-class (item c purchases-by-class + 1)
     set spent-by-class replace-item c spent-by-class (item c spent-by-class + price)
+    set spent-total spent-total + price
     set purchases-by-style replace-item style purchases-by-style (item style purchases-by-style + 1)
     if last-purchase-tier > income-class [ set tier-upgrades tier-upgrades + 1 ]
     if was-with-friend? [ set together-purchases together-purchases + 1 ]
@@ -420,6 +454,19 @@ to try-buying [ s ]   ; household context
     if needed-fomo? [ set driver-counts replace-item 1 driver-counts (item 1 driver-counts + 1) ]
     if needed-ads? [ set driver-counts replace-item 2 driver-counts (item 2 driver-counts + 1) ]
     if sum reasons > 0 [ set fomo-share-sum fomo-share-sum + fomo-part / sum reasons ]
+    ;; purchase chains: a FOMO-caused purchase is one link further than the purchase
+    ;; that last raised this household's FOMO (depth 1 = set off by a non-FOMO purchase)
+    set last-purchase-depth ifelse-value needed-fomo? [ 1 + fomo-source-depth ] [ 0 ]
+    if needed-fomo? [
+      let d min list 5 last-purchase-depth
+      set chain-counts replace-item (d - 1) chain-counts (item (d - 1) chain-counts + 1)
+    ]
+    ;; satisfaction or regret: purchases driven by FOMO or bought on credit are regretted more often
+    let regret-chance base-regret-chance
+    if needed-fomo? [ set regret-chance regret-chance + extra-regret-chance ]
+    if balance < 0 [ set regret-chance regret-chance + extra-regret-chance ]
+    set last-purchase-regret? random-float 1 < regret-chance
+    if last-purchase-regret? [ set regret-purchases regret-purchases + 1 ]
     friends-see-purchase s
   ]
 end
@@ -434,7 +481,8 @@ to friends-see-purchase [ s ]   ; household context (the buyer)
   let buyer self
   ask friendship-neighbors with [ distance s <= see-radius ] [
     set sightings sightings + 1
-    let gain receive-news buyer seeing-weight
+    let gain receive-news buyer seeing-weight false   ; seeing: regret is not known yet
+    if gain > 0 [ set fomo-from-seeing fomo-from-seeing + gain ]
   ]
 end
 
@@ -494,6 +542,9 @@ end
 
 to monthly-update
   ask households [
+    let c income-class - 1
+    if balance < 0 [ set debt-months-by-class replace-item c debt-months-by-class (item c debt-months-by-class + 1) ]   ; this month ended in debt
+    set income-by-class replace-item c income-by-class (item c income-by-class + income)
     set balance balance + disposable-income   ; payday: income in, essential bills out
     save-extra-money
     forget-old-memories
@@ -539,6 +590,67 @@ to update-life-situation   ; household context
     if direction = -1 [ pay-shock-cost ]                      ; a bad shock also costs money
   ]
   set life-situation max list 0 min list 100 (life-situation + change)
+end
+
+;; ---------- measures for the results ----------
+
+;; nonessential spending as % of the income received so far, per income class
+to-report spending-share-by-class
+  report (map [ [ s i ] -> ifelse-value i > 0 [ precision (100 * s / i) 1 ] [ 0 ] ] spent-by-class income-by-class)
+end
+
+;; money kept (balance + savings) as % of the income received so far, per income class
+to-report saved-share-by-class
+  report map [ c -> saved-share c ] [ 1 2 3 ]
+end
+
+to-report saved-share [ c ]
+  let i item (c - 1) income-by-class
+  if i <= 0 [ report 0 ]
+  report precision (100 * sum [ balance + savings ] of households with [ income-class = c ] / i) 1
+end
+
+;; % of household-months that ended in debt, per income class
+to-report debt-months-share-by-class
+  report map [ c -> debt-months-share c ] [ 1 2 3 ]
+end
+
+to-report debt-months-share [ c ]
+  let n (count households with [ income-class = c ]) * month
+  if n <= 0 [ report 0 ]
+  report precision (100 * item (c - 1) debt-months-by-class / n) 1
+end
+
+;; share of all FOMO caused that came from the 10% of households that caused the most
+to-report top-influencer-share
+  let total sum [ fomo-given ] of households
+  if total <= 0 [ report 0 ]
+  let k max list 1 round (count households / 10)
+  let top sublist (sort-by > [ fomo-given ] of households) 0 k
+  report precision (100 * sum top / total) 1
+end
+
+;; do households with more friends cause more FOMO? (-1 to 1)
+to-report friends-fomo-correlation
+  let hs sort households
+  report correlation (map [ h -> [ count friendship-neighbors ] of h ] hs) (map [ h -> [ fomo-given ] of h ] hs)
+end
+
+;; does integrity protect? integrity vs money spent relative to disposable income (-1 to 1)
+to-report integrity-spending-correlation
+  let hs sort households with [ disposable-income > 0 ]
+  report correlation (map [ h -> [ integrity ] of h ] hs) (map [ h -> [ spent-total / disposable-income ] of h ] hs)
+end
+
+;; Pearson correlation of two equally long lists
+to-report correlation [ xs ys ]
+  if length xs < 3 [ report 0 ]
+  let mean-x mean xs
+  let mean-y mean ys
+  let sxy sum (map [ [ x y ] -> (x - mean-x) * (y - mean-y) ] xs ys)
+  let sxx sum map [ x -> (x - mean-x) ^ 2 ] xs
+  let syy sum map [ y -> (y - mean-y) ^ 2 ] ys
+  report ifelse-value (sxx > 0 and syy > 0) [ precision (sxy / sqrt (sxx * syy)) 2 ] [ 0 ]
 end
 
 ;; total money owed (negative balances) per income class
@@ -624,19 +736,33 @@ to-report try-mention-to [ listener ]
   set mentions mentions + 1
 
   let speaker self
-  let gain [ receive-news speaker hearing-weight ] of listener
+  let gain [ receive-news speaker hearing-weight true ] of listener
+  if gain > 0 [ set fomo-from-hearing fomo-from-hearing + gain ]
+  if gain < 0 - fomo-threshold [ set regret-warnings regret-warnings + 1 ]   ; the friend's regret lowered FOMO
   report gain > fomo-threshold
 end
 
-;; listener context: learn about the speaker's latest purchase (by hearing or seeing)
-;; reports the FOMO gained; the same news twice adds no new FOMO
-to-report receive-news [ speaker weight ]
-  let news (list [ who ] of speaker [ last-purchase-tier ] of speaker [ last-purchase-tick ] of speaker)
-  if member? news memory [ report 0 ]
-  set memory lput news memory
-  let gain fomo-gain-from speaker weight
-  set fomo-level min list 1 (fomo-level + gain)
-  report gain
+;; listener context: learn about the speaker's latest purchase, by hearing it in a
+;; conversation (heard? true) or seeing it. Reports the change in FOMO.
+;; New news raises FOMO - unless the friend says it regrets the purchase, which lowers
+;; FOMO instead (regret-weight). Seeing a purchase first and hearing about it later only
+;; matters if the friend regrets it; otherwise the same news twice adds nothing.
+;; Memory entries: [ who tier tick heard? ]
+to-report receive-news [ speaker weight heard? ]
+  let key (list [ who ] of speaker [ last-purchase-tier ] of speaker [ last-purchase-tick ] of speaker)
+  let known filter [ entry -> sublist entry 0 3 = key ] memory
+  if not empty? known and (item 3 first known or not heard?) [ report 0 ]
+  set memory lput (lput heard? key) (filter [ entry -> sublist entry 0 3 != key ] memory)
+  let change fomo-gain-from speaker weight
+  ifelse heard? and [ last-purchase-regret? ] of speaker
+    [ set change 0 - regret-weight * change ]   ; the friend regrets it: less FOMO
+    [ if not empty? known [ set change 0 ] ]    ; seen before, now just hearing it was fine
+  set fomo-level max list 0 min list 1 (fomo-level + change)
+  if change > 0 [
+    ask speaker [ set fomo-given fomo-given + change ]   ; for the influencer measures
+    set fomo-source-depth [ last-purchase-depth ] of speaker   ; for the purchase chains
+  ]
+  report change
 end
 
 to-report has-recent-purchase?   ; household context
@@ -694,13 +820,21 @@ to load-scenario
   if scenario = "3 Ads only" [ set fomo-on? false ]
   if scenario = "4 FOMO only" [ set promotions-on? false ]
   if scenario = "5 Aggressive advertising" [ set ad-strength 0.3 ]
-  if scenario = "6 FOMO-prone community" [ set mean-fomo-susceptibility 0.8 set mean-integrity 0.2 ]
+  if scenario = "6 Easily influenced community" [ set mean-integrity 0.2 ]
   if scenario = "7 Resistant community" [ set mean-integrity 0.8 ]
   if scenario = "8 Everyone same income" [ set percent-low-income 0 set percent-high-income 0 ]
-  if scenario = "9 Big income gap" [ set percent-low-income 60 set percent-high-income 20 set class-comparison-weight 1 ]
+  if scenario = "9 More low-income households" [ set percent-low-income 60 set percent-high-income 20 ]
   if scenario = "10 Close-knit friends" [ set follow-chance 0.5 set see-radius 6 set seeing-weight 0.3 ]
   if scenario = "11 Hard times" [ set essential-share 0.75 set life-shock-chance 0.1 ]
   if scenario = "12 Influencer network" [ set network-type "preferential" ]
+  if scenario = "13 Low social intensity" [ set mean-talkativeness 0.15 set average-friends 3 ]
+  if scenario = "14 High social intensity" [ set mean-talkativeness 0.5 set average-friends 8 ]
+  if scenario = "15 More talkative only" [ set mean-talkativeness 0.5 ]
+  if scenario = "16 More friends only" [ set average-friends 8 ]
+  if scenario = "17 All shops passive" [ set promotion-strategy "all passive" ]
+  if scenario = "18 All shops aggressive" [ set promotion-strategy "all aggressive" ]
+  if scenario = "19 Seeing = hearing" [ set seeing-weight 0.1 ]
+  if scenario = "20 Strong upward comparison" [ set class-comparison-weight 1 ]
   setup
 end
 
@@ -710,13 +844,21 @@ to-report scenario-description
   if scenario = "3 Ads only" [ report "Shops advertise, but conversations and friends create no FOMO." ]
   if scenario = "4 FOMO only" [ report "FOMO spreads through talk, sightings and shopping together; shops do not advertise." ]
   if scenario = "5 Aggressive advertising" [ report "Like the default, but every shop pushes 3x harder (ad-strength 0.3)." ]
-  if scenario = "6 FOMO-prone community" [ report "Households are easily influenced: susceptibility 0.8, integrity 0.2." ]
+  if scenario = "6 Easily influenced community" [ report "Households barely resist social pressure: integrity 0.2 (the mirror of scenario 7)." ]
   if scenario = "7 Resistant community" [ report "Households resist social pressure: integrity 0.8." ]
   if scenario = "8 Everyone same income" [ report "All households are middle income, so nobody compares upward." ]
-  if scenario = "9 Big income gap" [ report "60% low and 20% high income, and comparing with richer friends hits twice as hard." ]
+  if scenario = "9 More low-income households" [ report "60% low, 20% middle and 20% high income: more households have richer friends to compare with." ]
   if scenario = "10 Close-knit friends" [ report "Friends shop together more often and see each other's purchases from further away." ]
   if scenario = "11 Hard times" [ report "Essentials take a bigger share of income and life shocks are 5x more common." ]
   if scenario = "12 Influencer network" [ report "Preferential network: a few very popular households (hubs) with many friends." ]
+  if scenario = "13 Low social intensity" [ report "Households talk half as much (talkativeness 0.15) and have fewer friends (3)." ]
+  if scenario = "14 High social intensity" [ report "Households talk more (talkativeness 0.5) and have more friends (8). The default is the medium level." ]
+  if scenario = "15 More talkative only" [ report "Only talkativeness goes up (0.5); same number of friends. Compare with 14 and 16." ]
+  if scenario = "16 More friends only" [ report "Only the number of friends goes up (8); same talkativeness. Compare with 14 and 15." ]
+  if scenario = "17 All shops passive" [ report "Every shop uses passive promotion (FOMO and ads on)." ]
+  if scenario = "18 All shops aggressive" [ report "Every shop uses aggressive promotion (FOMO and ads on)." ]
+  if scenario = "19 Seeing = hearing" [ report "Seeing a friend buy hits only as hard as hearing about it (seeing-weight 0.1): tests the seeing assumption." ]
+  if scenario = "20 Strong upward comparison" [ report "Comparing with richer friends hits twice as hard (class-comparison-weight 1)." ]
   report ""
 end
 
@@ -737,6 +879,9 @@ to reset-to-defaults
   set price-level 1
   set average-friends 5
   set max-friends 12
+  set base-regret-chance 0.1
+  set extra-regret-chance 0.2
+  set regret-weight 1
   set savings-buffer-months 1
   set credit-limit-months 0.5
   set fomo-debt-boost 0.3
@@ -760,7 +905,7 @@ to reset-to-defaults
   set mean-fomo-susceptibility 0.5
   set mean-integrity 0.5
   set mean-talkativeness 0.3
-  set trait-spread 0.15
+  set trait-concentration 10
   set stranger-talk-chance 0.05
   set talk-radius 3
   set new-friend-chance 0.2
@@ -775,7 +920,7 @@ to reset-to-defaults
   set essential-share 0.6
   set promotions-on? true
   set fomo-on? true
-  set life-situation-distribution "uniform"
+  set promotion-strategy "mixed"
   set network-type "random"
 end
 
@@ -809,9 +954,10 @@ end]]></code>
     <slider x="10" step="1" y="230" max="100" display="percent-high-income" height="33" min="0" direction="Horizontal" default="20.0" variable="percent-high-income" units="%" width="185" sizeVersion="0"></slider>
     <slider x="10" step="50" y="265" max="3000" display="base-income" height="33" min="500" direction="Horizontal" default="1000.0" variable="base-income" width="185" sizeVersion="0"></slider>
     <slider x="10" step="0.5" y="300" max="15" display="move-speed" height="33" min="0" direction="Horizontal" default="10.0" variable="move-speed" width="185" sizeVersion="0"></slider>
-    <chooser x="10" y="338" height="45" variable="life-situation-distribution" current="0" display="life-situation-distribution" width="185" sizeVersion="0">
-      <choice type="string" value="uniform"></choice>
-      <choice type="string" value="normal"></choice>
+    <chooser x="10" y="338" height="45" variable="promotion-strategy" current="0" display="promotion-strategy" width="185" sizeVersion="0">
+      <choice type="string" value="mixed"></choice>
+      <choice type="string" value="all passive"></choice>
+      <choice type="string" value="all aggressive"></choice>
     </chooser>
     <chooser x="10" y="388" height="45" variable="network-type" current="0" display="network-type" width="185" sizeVersion="0">
       <choice type="string" value="random"></choice>
@@ -844,6 +990,19 @@ end]]></code>
     <slider x="200" step="0.5" y="1095" max="5" display="wander-speed" height="33" min="0" direction="Horizontal" default="2.0" variable="wander-speed" width="190" sizeVersion="0"></slider>
     <slider x="10" step="1" y="1130" max="20" display="invite-radius" height="33" min="0" direction="Horizontal" default="8.0" variable="invite-radius" width="185" sizeVersion="0"></slider>
     <slider x="200" step="0.1" y="1130" max="3" display="price-level" height="33" min="0.5" direction="Horizontal" default="1.0" variable="price-level" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="0.05" y="1165" max="0.5" display="base-regret-chance" height="33" min="0" direction="Horizontal" default="0.1" variable="base-regret-chance" width="185" sizeVersion="0"></slider>
+    <slider x="200" step="0.05" y="1165" max="0.5" display="extra-regret-chance" height="33" min="0" direction="Horizontal" default="0.2" variable="extra-regret-chance" width="190" sizeVersion="0"></slider>
+    <slider x="10" step="0.1" y="1200" max="2" display="regret-weight" height="33" min="0" direction="Horizontal" default="1.0" variable="regret-weight" width="185" sizeVersion="0"></slider>
+    <monitor x="400" precision="1" y="1255" height="45" fontSize="11" display="Spent on nonessentials, % of income [low mid high]" width="437" sizeVersion="0">spending-share-by-class</monitor>
+    <monitor x="400" precision="1" y="1305" height="45" fontSize="11" display="Saved, % of income [low mid high]" width="437" sizeVersion="0">saved-share-by-class</monitor>
+    <monitor x="400" precision="1" y="1355" height="45" fontSize="11" display="Months ending in debt, % [low mid high]" width="437" sizeVersion="0">debt-months-share-by-class</monitor>
+    <monitor x="400" precision="1" y="1405" height="45" fontSize="11" display="FOMO gained [heard seen]" width="215" sizeVersion="0">(list (precision fomo-from-hearing 1) (precision fomo-from-seeing 1))</monitor>
+    <monitor x="620" precision="1" y="1405" height="45" fontSize="11" display="Top 10% cause % of all FOMO" width="217" sizeVersion="0">top-influencer-share</monitor>
+    <monitor x="400" precision="0" y="1455" height="45" fontSize="11" display="FOMO purchase chains [depth 1 2 3 4 5+]" width="437" sizeVersion="0">chain-counts</monitor>
+    <monitor x="400" precision="2" y="1505" height="45" fontSize="11" display="Friends vs FOMO caused (corr.)" width="215" sizeVersion="0">friends-fomo-correlation</monitor>
+    <monitor x="620" precision="2" y="1505" height="45" fontSize="11" display="Integrity vs spending (corr.)" width="217" sizeVersion="0">integrity-spending-correlation</monitor>
+    <monitor x="400" precision="0" y="1555" height="45" fontSize="11" display="Regretted purchases" width="215" sizeVersion="0">regret-purchases</monitor>
+    <monitor x="620" precision="0" y="1555" height="45" fontSize="11" display="Regret warnings (FOMO lowered)" width="217" sizeVersion="0">regret-warnings</monitor>
     <monitor x="400" precision="0" y="1205" height="45" fontSize="11" display="Invited purchases on extra trips" width="215" sizeVersion="0">extra-trip-purchases</monitor>
     <monitor x="400" precision="0" y="1055" height="45" fontSize="11" display="Missed purchases (could not pay)" width="215" sizeVersion="0">missed-purchases</monitor>
     <monitor x="620" precision="0" y="1055" height="45" fontSize="11" display="Bought on credit" width="217" sizeVersion="0">credit-purchases</monitor>
@@ -885,13 +1044,21 @@ end]]></code>
       <choice type="string" value="3 Ads only"></choice>
       <choice type="string" value="4 FOMO only"></choice>
       <choice type="string" value="5 Aggressive advertising"></choice>
-      <choice type="string" value="6 FOMO-prone community"></choice>
+      <choice type="string" value="6 Easily influenced community"></choice>
       <choice type="string" value="7 Resistant community"></choice>
       <choice type="string" value="8 Everyone same income"></choice>
-      <choice type="string" value="9 Big income gap"></choice>
+      <choice type="string" value="9 More low-income households"></choice>
       <choice type="string" value="10 Close-knit friends"></choice>
       <choice type="string" value="11 Hard times"></choice>
       <choice type="string" value="12 Influencer network"></choice>
+      <choice type="string" value="13 Low social intensity"></choice>
+      <choice type="string" value="14 High social intensity"></choice>
+      <choice type="string" value="15 More talkative only"></choice>
+      <choice type="string" value="16 More friends only"></choice>
+      <choice type="string" value="17 All shops passive"></choice>
+      <choice type="string" value="18 All shops aggressive"></choice>
+      <choice type="string" value="19 Seeing = hearing"></choice>
+      <choice type="string" value="20 Strong upward comparison"></choice>
     </chooser>
     <button x="845" y="760" height="33" disableUntilTicks="false" forever="false" kind="Observer" display="load scenario" width="145" sizeVersion="0">load-scenario</button>
     <button x="845" y="848" height="33" disableUntilTicks="false" forever="false" kind="Observer" display="reset defaults" width="145" sizeVersion="0">reset-to-defaults</button>
@@ -927,7 +1094,7 @@ set-histogram-num-bars 20</setup>
     <slider x="200" step="0.05" y="10" max="1" display="mean-fomo-susceptibility" height="33" min="0" direction="Horizontal" default="0.5" variable="mean-fomo-susceptibility" width="190" sizeVersion="0"></slider>
     <slider x="200" step="0.05" y="45" max="1" display="mean-integrity" height="33" min="0" direction="Horizontal" default="0.5" variable="mean-integrity" width="190" sizeVersion="0"></slider>
     <slider x="200" step="0.05" y="80" max="1" display="mean-talkativeness" height="33" min="0" direction="Horizontal" default="0.3" variable="mean-talkativeness" width="190" sizeVersion="0"></slider>
-    <slider x="200" step="0.01" y="115" max="0.3" display="trait-spread" height="33" min="0" direction="Horizontal" default="0.15" variable="trait-spread" width="190" sizeVersion="0"></slider>
+    <slider x="200" step="1" y="115" max="50" display="trait-concentration" height="33" min="2" direction="Horizontal" default="10.0" variable="trait-concentration" width="190" sizeVersion="0"></slider>
     <slider x="200" step="0.01" y="160" max="0.2" display="stranger-talk-chance" height="33" min="0" direction="Horizontal" default="0.05" variable="stranger-talk-chance" width="190" sizeVersion="0"></slider>
     <slider x="200" step="1" y="195" max="10" display="talk-radius" height="33" min="1" direction="Horizontal" default="3.0" variable="talk-radius" width="190" sizeVersion="0"></slider>
     <slider x="200" step="0.05" y="230" max="1" display="new-friend-chance" height="33" min="0" direction="Horizontal" default="0.2" variable="new-friend-chance" width="190" sizeVersion="0"></slider>
@@ -1036,14 +1203,15 @@ Households move around, talk with friends (and rarely with strangers), mention t
 - Income: one log-normal distribution for everyone (median 1.6 x base-income, spread income-spread), so incomes are never negative and a few households earn much more than most. Income classes are then given by rank: the poorest percent-low-income % are low income, the richest percent-high-income % high income, the rest middle. With the default spread the classes average about 1 : 2 : 3.6 x base-income.
 - Essential spending: on payday (setup and every 30 ticks) each household gets its income and pays its essential bill. The bill is income x essential-share x class factor (low 1.3, middle 1, high 0.7) x size factor (0.7 + 0.1 x household size), at most 95% of income. What is left is the disposable income, added to the balance; nonessential purchases are paid from the balance.
 - Nonessential buying: when a household arrives at a nonessential shop, the item's price is drawn log-normally around the shop's avg-price (price-spread; same average, some items much dearer). It wants the item with a chance built from base-buy-chance, FOMO, ads, a friend along and FOMO debt (see Buy chance below). If it wants it, it pays from its balance and may go below 0 down to credit-limit-months x disposable income (buying on credit = debt, paid off by later paydays; while in debt the money factor is 0, so it buys nothing more). If even that is not enough, the purchase is missed; if FOMO was part of the wish, the household gets FOMO debt: for one month fomo-debt-boost is added to its FOMO part. The money factor is 2m / (m + money-comfort), where m = balance / disposable-income is the savings in months of spare money: 0 when broke, 1 at money-comfort months, approaching 2 when lots is saved. On payday, spare money above savings-buffer-months x disposable income is moved into savings, which impulse buying can't touch, so the balance (and the money factor) stays realistic instead of growing forever. Buying takes the price from the balance, becomes the household's latest purchase (which conversations spread) and lowers its FOMO by fomo-relief. Nobody has a purchase at the start.
-- Life situation over time: every month it changes by a random amount (normal, sd = life-drift) plus a pull of 5% of the distance back toward 50, so bad and good periods end by themselves. With chance life-shock-chance a household also gets a shock of 20-50 points up or down. A bad shock also costs shock-cost-months of income, paid from the balance and then from savings; if that is not enough the balance goes negative and the household is in debt (no buying) until paydays pay it off. Kept within 0-100. Households below frozen-threshold (default 20) are "frozen": they buy no nonessential goods at all. The life-situation-distribution chooser only sets the starting values; over time the distribution settles into a bell shape around 50 with tails from shocks.
+- Life situation over time: every month it changes by a random amount (normal, sd = life-drift) plus a pull of 5% of the distance back toward 50, so bad and good periods end by themselves. With chance life-shock-chance a household also gets a shock of 20-50 points up or down. A bad shock also costs shock-cost-months of income, paid from the balance and then from savings; if that is not enough the balance goes negative and the household is in debt (no buying) until paydays pay it off. Kept within 0-100. Households below frozen-threshold (default 20) are "frozen": they buy no nonessential goods at all. Starting values are spread evenly from 0 to 100; over time the distribution settles into a bell shape around 50 with tails from shocks.
 - Promotion styles are dealt in blocks (passive x3, aggressive x3, mix x3, ...) while tiers go 1 2 3 1 2 3. The number of nonessential shops moves in steps of 9, so every tier/style combination appears equally often. Compare styles with the sales per visit monitor, not total sales.
 - Promotions: each nonessential shop has ad-pressure = ad-strength x 0.5 (passive), 1 (mix) or 2 (aggressive). With promotions-on? it is added to every visitor's buy chance. The ad pressure applied is summed per promotion style.
 - Tier upgrades: a household whose FOMO is above upgrade-threshold goes to a nonessential shop one tier above its income class (high income stays at $$$). Every purchase above the household's own class counts as a tier upgrade.
-- Seeing a friend buy: when a household buys, its friends within see-radius of the shop learn about it with seeing-weight (stronger than hearing-weight). It is the same news, so hearing about it later adds nothing.
+- Seeing a friend buy: when a household buys, its friends within see-radius of the shop learn about it with seeing-weight (stronger than hearing-weight). It is the same news, so hearing about it later adds nothing - unless the friend says it regrets the purchase (see below).
+- Satisfaction and regret: after every purchase the buyer is either satisfied or regrets it. The chance of regret is base-regret-chance, plus extra-regret-chance if the purchase needed FOMO, plus extra-regret-chance again if it was bought on credit. When a household mentions a purchase it regrets, the listener's FOMO goes DOWN by regret-weight x the FOMO it would otherwise have gained. A satisfied friend's purchase raises FOMO as before.
 - Shopping together: when a household starts a nonessential trip, with follow-chance it calls one wandering friend living within invite-radius, who comes to the same shop. Whoever arrives with a friend gets together-bonus added to the buy chance. With fomo-on? off nobody invites friends.
 - Buy chance = (base-buy-chance + FOMO part + ad part) x life-situation / 50 x money factor; the chance is 1 - e^(-that), which approaches 100% gradually instead of a hard cap. FOMO part = fomo-buy-weight x FOMO + together-bonus if with a friend + fomo-debt-boost if it has FOMO debt. Each purchase records what caused it: with the same dice roll, the chance is worked out again without the FOMO part and without the ad part. If the purchase would not have happened without FOMO, it counts as caused by FOMO; the same for ads (one purchase can need both). Purchases that needed neither count as base desire. For a household that came because a friend invited it, the model also asks whether the trip itself was extra: the chance it would have started a trip of its own during the d days this one took is 1 - (1 - trip chance)^d. One roll decides; if the trip was extra, the purchase counts as caused by FOMO. The FOMO share of the parts is recorded too.
-- Shops: essential or nonessential. Nonessential shops get a price tier (low / medium / high, dealt out in turn so every tier exists), an average price (price-level x 10% / 25% / 60% of base-income, +-20%) and a random promotion style (passive / aggressive / mix). Label: $ / $$ / $$$ = tier, p / a / m = promotion. Darker and bigger = more expensive.
+- Shops: essential or nonessential. Nonessential shops get a price tier (low / medium / high, dealt out in turn so every tier exists), an average price (price-level x 10% / 25% / 60% of base-income, +-20%) and a promotion style (passive / aggressive / mix; with promotion-strategy "all passive" or "all aggressive" every shop gets that style). Label: $ / $$ / $$$ = tier, p / a / m = promotion. Darker and bigger = more expensive.
 - Friendship network: random or preferential (a few popular households).
 - Conversation: each tick a household starts a conversation with probability talkativeness x (0.5 + life-situation / 100). The partner is usually a friend; with stranger-talk-chance it is a nearby stranger.
 - Each side may mention its latest purchase. The chance falls as the purchase gets older and rises for higher-range purchases.
@@ -1051,10 +1219,12 @@ Households move around, talk with friends (and rarely with strangers), mention t
 - The same news heard twice adds no FOMO (memory). Memories older than memory-months are forgotten each month.
 - A stranger conversation can become a friendship (twice as likely within the same income class), up to max-friends. Each household keeps about as many friends as it started with (friend-target). A new friendship only forms if at least one of the two households is below its target and neither is above it, so friendships lost through decay are refilled, nobody gets more than one friend above its target, and the average number of friends stays near its starting value instead of growing or shrinking. Because new friends are more often from the same income class, friendships slowly shift toward the household's own class over time.
 - FOMO decays every tick; friendships can end each month.
+- Personality traits (FOMO susceptibility, integrity, talkativeness) come from a beta distribution with the slider value as its mean and trait-concentration setting the spread (10 = sd 0.15 at mean 0.5; higher = households more alike). Values are always between 0 and 1 and never pile up at exactly 0 or 1.
+- Measures for the results: nonessential spending and money kept (balance + savings) as % of the income received, per class; % of household-months ending in debt, per class; total FOMO gained from hearing vs seeing; FOMO purchase chains (depth 1 = set off by a purchase that was not FOMO-caused, depth 2 = set off by a depth-1 purchase, ...); the share of all FOMO caused by the top 10% of households and the correlation between number of friends and FOMO caused (influencers); the correlation between integrity and spending (does integrity protect?).
 
 ## STILL TO ADD
 
-- Satisfaction / regret after buying (negative signals)
+- Nothing planned at the moment.
 
 ## HOW TO USE IT
 
