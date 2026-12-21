@@ -684,7 +684,7 @@ end]]></code>
     <button x="10" y="10" height="33" disableUntilTicks="false" forever="false" kind="Observer" display="setup" width="90" sizeVersion="0">setup</button>
     <button x="105" y="10" height="33" disableUntilTicks="true" forever="true" kind="Observer" display="go" width="90" sizeVersion="0">go</button>
     <button x="200" y="10" height="33" disableUntilTicks="true" forever="false" kind="Observer" display="go one month" width="190" sizeVersion="0">repeat ticks-per-month [ go ]</button>
-    <chooser x="10" y="48" height="45" variable="scenario" current="10" display="scenario" width="380" sizeVersion="0">
+    <chooser x="10" y="48" height="45" variable="scenario" current="2" display="scenario" width="380" sizeVersion="0">
       <choice type="string" value="1 Default: everything on"></choice>
       <choice type="string" value="2 Baseline: everything off"></choice>
       <choice type="string" value="3 Ads only"></choice>
@@ -705,12 +705,12 @@ end]]></code>
     <switch x="10" y="174" height="33" on="true" variable="promotions-on?" display="promotions-on?" width="185" sizeVersion="0"></switch>
     <switch x="200" y="174" height="33" on="true" variable="same-world?" display="same-world?" width="190" sizeVersion="0"></switch>
     <switch x="10" y="212" height="33" on="true" variable="show-links?" display="show-links?" width="185" sizeVersion="0"></switch>
-    <switch x="200" y="212" height="33" on="false" variable="smooth-movement?" display="smooth-movement?" width="190" sizeVersion="0"></switch>
+    <switch x="200" y="212" height="33" on="true" variable="smooth-movement?" display="smooth-movement?" width="190" sizeVersion="0"></switch>
     <note x="10" y="254" backgroundDark="0" fontSize="11" width="380" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">FRIENDS AND FOMO</note>
-    <slider x="10" step="0.05" y="274" max="1" display="mean-integrity" height="33" min="0" direction="Horizontal" default="0.75" variable="mean-integrity" width="185" sizeVersion="0"></slider>
+    <slider x="10" step="0.05" y="274" max="1" display="mean-integrity" height="33" min="0" direction="Horizontal" default="0.5" variable="mean-integrity" width="185" sizeVersion="0"></slider>
     <slider x="200" step="0.05" y="274" max="1" display="mean-talkativeness" height="33" min="0" direction="Horizontal" default="0.3" variable="mean-talkativeness" width="190" sizeVersion="0"></slider>
     <slider x="10" step="1" y="309" max="20" display="average-friends" height="33" min="1" direction="Horizontal" default="5.0" variable="average-friends" width="185" sizeVersion="0"></slider>
-    <slider x="200" step="0.005" y="309" max="0.1" display="fomo-decay" height="33" min="0" direction="Horizontal" default="0.045" variable="fomo-decay" width="190" sizeVersion="0"></slider>
+    <slider x="200" step="0.005" y="309" max="0.1" display="fomo-decay" height="33" min="0" direction="Horizontal" default="0.01" variable="fomo-decay" width="190" sizeVersion="0"></slider>
     <slider x="10" step="0.01" y="344" max="0.5" display="hearing-weight" height="33" min="0" direction="Horizontal" default="0.1" variable="hearing-weight" width="185" sizeVersion="0"></slider>
     <slider x="200" step="0.01" y="344" max="0.5" display="seeing-weight" height="33" min="0" direction="Horizontal" default="0.2" variable="seeing-weight" width="190" sizeVersion="0"></slider>
     <slider x="10" step="0.5" y="379" max="10" display="see-radius" height="33" min="0" direction="Horizontal" default="3.0" variable="see-radius" width="185" sizeVersion="0"></slider>
@@ -724,7 +724,7 @@ end]]></code>
     <slider x="200" step="0.1" y="512" max="2" display="regret-weight" height="33" min="0" direction="Horizontal" default="1.0" variable="regret-weight" width="190" sizeVersion="0"></slider>
     <note x="10" y="555" backgroundDark="0" fontSize="11" width="380" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">MONEY</note>
     <slider x="10" step="0.05" y="575" max="0.9" display="essential-share" height="33" min="0.1" direction="Horizontal" default="0.75" variable="essential-share" width="185" sizeVersion="0"></slider>
-    <slider x="200" step="0.1" y="575" max="3" display="price-level" height="33" min="0.5" direction="Horizontal" default="2.0" variable="price-level" width="190" sizeVersion="0"></slider>
+    <slider x="200" step="0.1" y="575" max="3" display="price-level" height="33" min="0.5" direction="Horizontal" default="1.0" variable="price-level" width="190" sizeVersion="0"></slider>
     <slider x="10" step="0.5" y="610" max="24" display="savings-buffer-months" height="33" min="0.5" direction="Horizontal" default="1.0" variable="savings-buffer-months" width="185" sizeVersion="0"></slider>
     <slider x="200" step="0.01" y="610" max="0.5" display="life-shock-chance" height="33" min="0" direction="Horizontal" default="0.15" variable="life-shock-chance" width="190" sizeVersion="0"></slider>
     <note x="10" y="655" backgroundDark="0" fontSize="11" width="380" markdown="false" height="90" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Houses = households (orange low, yellow middle, sky high income; bigger = more FOMO). Magenta squares = shops: $/$$/$$$ = price tier, p/a/m = passive/aggressive/mix promotion; darker + bigger = pricier.</note>
@@ -1021,7 +1021,7 @@ Links and reasons are in "Sources and model check.docx".
   <previewCommands>setup
 repeat 90 [ go ]</previewCommands>
   <experiments>
-    <experiment name="Main scenarios 100" repetitions="200" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="360">
+    <experiment name="Main scenarios 200" repetitions="200" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="360">
       <setup>load-scenario</setup>
       <go>go</go>
       <metrics>
@@ -1062,6 +1062,143 @@ repeat 90 [ go ]</previewCommands>
           <value value="&quot;3 Ads only&quot;"></value>
           <value value="&quot;4 FOMO only&quot;"></value>
           <value value="&quot;5 Shopping together only&quot;"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="Integrity scenario 200" repetitions="200" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="360">
+      <setup>load-scenario</setup>
+      <go>go</go>
+      <metrics>
+        <metric>total-purchases</metric>
+        <metric>item 0 purchases-by-class</metric>
+        <metric>item 1 purchases-by-class</metric>
+        <metric>item 2 purchases-by-class</metric>
+        <metric>sum spent-by-class</metric>
+        <metric>unnecessary-share</metric>
+        <metric>own-wish-purchases</metric>
+        <metric>fomo-purchases</metric>
+        <metric>friend-purchases</metric>
+        <metric>ad-purchases</metric>
+        <metric>mean-fomo</metric>
+        <metric>item 0 spending-share-by-class</metric>
+        <metric>item 1 spending-share-by-class</metric>
+        <metric>item 2 spending-share-by-class</metric>
+        <metric>item 0 saved-share-by-class</metric>
+        <metric>item 1 saved-share-by-class</metric>
+        <metric>item 2 saved-share-by-class</metric>
+        <metric>item 0 debt-share-by-class</metric>
+        <metric>item 1 debt-share-by-class</metric>
+        <metric>item 2 debt-share-by-class</metric>
+        <metric>credit-purchases</metric>
+        <metric>tier-upgrades</metric>
+        <metric>together-trips</metric>
+        <metric>sales-per-visit "passive"</metric>
+        <metric>sales-per-visit "aggressive"</metric>
+        <metric>sales-per-visit "mix"</metric>
+        <metric>regretted-share</metric>
+        <metric>regret-warnings</metric>
+        <metric>integrity-spending-correlation</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="scenario">
+          <value value="&quot;1 Default: everything on&quot;"></value>
+          <value value="&quot;7 Easily influenced community&quot;"></value>
+          <value value="&quot;8 Resistant community&quot;"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="Other scenarios 200" repetitions="200" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="360">
+      <setup>load-scenario</setup>
+      <go>go</go>
+      <metrics>
+        <metric>total-purchases</metric>
+        <metric>item 0 purchases-by-class</metric>
+        <metric>item 1 purchases-by-class</metric>
+        <metric>item 2 purchases-by-class</metric>
+        <metric>sum spent-by-class</metric>
+        <metric>unnecessary-share</metric>
+        <metric>own-wish-purchases</metric>
+        <metric>fomo-purchases</metric>
+        <metric>friend-purchases</metric>
+        <metric>ad-purchases</metric>
+        <metric>mean-fomo</metric>
+        <metric>item 0 spending-share-by-class</metric>
+        <metric>item 1 spending-share-by-class</metric>
+        <metric>item 2 spending-share-by-class</metric>
+        <metric>item 0 saved-share-by-class</metric>
+        <metric>item 1 saved-share-by-class</metric>
+        <metric>item 2 saved-share-by-class</metric>
+        <metric>item 0 debt-share-by-class</metric>
+        <metric>item 1 debt-share-by-class</metric>
+        <metric>item 2 debt-share-by-class</metric>
+        <metric>credit-purchases</metric>
+        <metric>tier-upgrades</metric>
+        <metric>together-trips</metric>
+        <metric>sales-per-visit "passive"</metric>
+        <metric>sales-per-visit "aggressive"</metric>
+        <metric>sales-per-visit "mix"</metric>
+        <metric>regretted-share</metric>
+        <metric>regret-warnings</metric>
+        <metric>integrity-spending-correlation</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="scenario">
+          <value value="&quot;6 Aggressive advertising&quot;"></value>
+          <value value="&quot;9 Close-knit friends&quot;"></value>
+          <value value="&quot;10 Hard times&quot;"></value>
+          <value value="&quot;11 Low social intensity&quot;"></value>
+          <value value="&quot;12 High social intensity&quot;"></value>
+        </enumeratedValueSet>
+      </constants>
+    </experiment>
+    <experiment name="FOMO strength 200" repetitions="200" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="360">
+      <setup>setup</setup>
+      <go>go</go>
+      <metrics>
+        <metric>total-purchases</metric>
+        <metric>item 0 purchases-by-class</metric>
+        <metric>item 1 purchases-by-class</metric>
+        <metric>item 2 purchases-by-class</metric>
+        <metric>sum spent-by-class</metric>
+        <metric>unnecessary-share</metric>
+        <metric>own-wish-purchases</metric>
+        <metric>fomo-purchases</metric>
+        <metric>friend-purchases</metric>
+        <metric>ad-purchases</metric>
+        <metric>mean-fomo</metric>
+        <metric>item 0 spending-share-by-class</metric>
+        <metric>item 1 spending-share-by-class</metric>
+        <metric>item 2 spending-share-by-class</metric>
+        <metric>item 0 saved-share-by-class</metric>
+        <metric>item 1 saved-share-by-class</metric>
+        <metric>item 2 saved-share-by-class</metric>
+        <metric>item 0 debt-share-by-class</metric>
+        <metric>item 1 debt-share-by-class</metric>
+        <metric>item 2 debt-share-by-class</metric>
+        <metric>credit-purchases</metric>
+        <metric>tier-upgrades</metric>
+        <metric>together-trips</metric>
+        <metric>sales-per-visit "passive"</metric>
+        <metric>sales-per-visit "aggressive"</metric>
+        <metric>sales-per-visit "mix"</metric>
+        <metric>regretted-share</metric>
+        <metric>regret-warnings</metric>
+        <metric>integrity-spending-correlation</metric>
+      </metrics>
+      <constants>
+        <enumeratedValueSet variable="fomo-buy-weight">
+          <value value="0.25"></value>
+          <value value="1"></value>
+          <value value="2"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="fomo-on?">
+          <value value="true"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="friends-shop-together?">
+          <value value="false"></value>
+        </enumeratedValueSet>
+        <enumeratedValueSet variable="promotions-on?">
+          <value value="false"></value>
         </enumeratedValueSet>
       </constants>
     </experiment>
